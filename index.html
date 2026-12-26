@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="pt-br">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="assets/css/style.css?v=1.2" />
+    <link rel="stylesheet" href="assets/css/style.css?v=1.3" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -15,16 +15,18 @@
       rel="stylesheet"
     />
 
-    <!-- SweetAlert2 -->
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-
     <!-- Title -->
     <title>ClickColor</title>
+    <meta
+      name="description"
+      content="Gere paletas de cores aleatórias ou a partir de um HEX e veja o contraste de cada cor."
+    />
   </head>
   <body>
     <!-- Ilustração SVG topo -->
     <div class="svg-topo">
       <svg
+        aria-hidden="true"
         width="90"
         height="90"
         viewBox="0 0 120 120"
@@ -78,7 +80,7 @@
 
       <p class="header__description">
         Gere paletas aleatórias ou baseadas em um HEX. Pressione
-        <kbd>Espaço</kbd> para gerar.
+        <kbd>Espaço</kbd> para gerar. Cores travadas são mantidas.
       </p>
 
       <!-- Controles de geração -->
@@ -93,21 +95,26 @@
         </div>
 
         <!-- Input HEX (aparece só quando "Baseada em HEX" está selecionado) -->
-        <div class="controls__hex-wrap" id="hex-wrap" style="display: none">
+        <div class="controls__hex-wrap" id="hex-wrap" hidden>
+          <label class="controls__label" for="hex-input">Cor base:</label>
           <input
             class="controls__hex-input"
             type="text"
             id="hex-input"
             placeholder="#19A9E4"
             maxlength="7"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="hex-erro"
           />
         </div>
 
         <!-- Botão Gerar -->
-        <button class="button" id="gerar-btn">
-          <span class="button__icon">🎲</span> Gerar Paleta
+        <button class="button" type="button" id="gerar-btn">
+          <span class="button__icon" aria-hidden="true">🎲</span> Gerar Paleta
         </button>
       </div>
+      <p class="controls__erro" id="hex-erro" role="alert"></p>
 
       <!-- Filtro de Daltonismo -->
       <div class="controls controls--daltonismo">
@@ -134,6 +141,11 @@
         <h2 class="section__title" id="section-title-paleta">
           Paleta Aleatória
         </h2>
+        <p class="section__hint">
+          Clique na cor para ver os detalhes. Os números são o contraste dela com
+          <strong>branco</strong> e com <strong>preto</strong>: ✔ a partir de
+          4,5 (WCAG AA, texto normal).
+        </p>
         <div class="pallete-container" id="paleta-container"></div>
       </section>
 
@@ -141,10 +153,10 @@
       <section class="section preview-section" id="preview-section">
         <h2 class="section__title">
           Visualização em Site
-          <span class="preview-hint"
-            >← clique em uma cor da paleta para aplicar</span
-          >
         </h2>
+        <p class="section__hint">
+          Escolha abaixo onde aplicar e use o botão “Aplicar no site” da cor.
+        </p>
         <div class="preview-site" id="preview-site">
           <div class="preview-site__nav" id="preview-nav">
             <span class="preview-site__logo">ClickColor</span>
@@ -157,63 +169,61 @@
               Este é um parágrafo de exemplo para visualizar como a cor
               escolhida fica no contexto real de um layout.
             </p>
-            <button class="preview-site__btn" id="preview-btn">
-              Botão de Ação
-            </button>
+            <span class="preview-site__btn" id="preview-btn">Botão de Ação</span>
           </div>
         </div>
-        <div class="preview-targets">
-          <span class="preview-target-label">Aplicar cor em:</span>
-          <button class="preview-target-btn active" data-target="nav">
-            Navbar
-          </button>
-          <button class="preview-target-btn" data-target="title">Título</button>
-          <button class="preview-target-btn" data-target="btn">Botão</button>
+        <div class="preview-targets" role="group" aria-labelledby="preview-target-label">
+          <span class="preview-target-label" id="preview-target-label">Aplicar cor em:</span>
+          <button type="button" class="preview-target-btn active" data-target="nav" aria-pressed="true">Navbar</button>
+          <button type="button" class="preview-target-btn" data-target="title" aria-pressed="false">Título</button>
+          <button type="button" class="preview-target-btn" data-target="btn" aria-pressed="false">Botão</button>
         </div>
       </section>
 
       <!-- Histórico de Paletas -->
       <section class="section historico-section" id="historico-section">
         <h2 class="section__title">Paletas Recentes</h2>
-        <div class="historico-container" id="historico-container">
-          <p class="historico-vazio">Nenhuma paleta gerada ainda.</p>
-        </div>
+        <div class="historico-container" id="historico-container"></div>
       </section>
     </main>
 
-    <!-- Modal para exibir cor selecionada, degradê e exportação -->
-    <div class="modal" id="color-modal">
+    <!-- Detalhes da cor: contraste, exportação e degradê -->
+    <dialog class="modal" id="color-modal" aria-labelledby="modal-selected-hex">
       <div class="modal__content">
-        <span class="modal__close" id="modal-close">&times;</span>
+        <button type="button" class="modal__close" id="modal-close" aria-label="Fechar">&times;</button>
 
-        <!-- Topo do modal: cor + info de contraste -->
         <div class="modal__top">
           <div class="modal__selected-color" id="modal-selected-color"></div>
           <div class="modal__info">
-            <div class="modal__selected-hex" id="modal-selected-hex"></div>
-            <div class="modal__contrast-badge" id="modal-contrast-badge"></div>
+            <h2 class="modal__selected-hex" id="modal-selected-hex"></h2>
+            <ul class="modal__contraste" id="modal-contraste"></ul>
           </div>
         </div>
 
-        <!-- Exportação de formatos -->
-        <div class="modal__export">
-          <h3 class="modal__export-title">Exportar Cor</h3>
-          <div class="modal__export-grid" id="modal-export-grid"></div>
-        </div>
+        <h3 class="modal__subtitle">Exportar Cor</h3>
+        <div class="modal__export-grid" id="modal-export-grid"></div>
 
-        <!-- Degradê -->
-        <h3 class="modal__degrade-title">Degradê da cor</h3>
-        <div
-          class="modal__degrade-container"
-          id="modal-degrade-container"
-        ></div>
+        <h3 class="modal__subtitle">Degradê da cor</h3>
+        <div class="modal__degrade-container" id="modal-degrade-container"></div>
+        <p class="aviso" id="aviso-modal" role="status"></p>
       </div>
-    </div>
+    </dialog>
 
-    <script src="assets/js/script.js?v=1.2"></script>
+    <p class="aviso" id="aviso-pagina" role="status"></p>
+
+    <!-- Filtros aproximados de daltonismo -->
+    <svg class="filtros" aria-hidden="true" width="0" height="0">
+      <filter id="filtro-protanopia"><feColorMatrix values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0" /></filter>
+      <filter id="filtro-deuteranopia"><feColorMatrix values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0" /></filter>
+      <filter id="filtro-tritanopia"><feColorMatrix values="0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0" /></filter>
+      <filter id="filtro-achromatopsia"><feColorMatrix type="saturate" values="0" /></filter>
+    </svg>
+
+    <script src="assets/js/cores.js?v=1.3"></script>
+    <script src="assets/js/script.js?v=1.3"></script>
 
     <footer class="footer-direitos">
-      Todos os direitos reservados Patrick Souza &copy; 2026 — ClickColor v1.2
+      Todos os direitos reservados Patrick Souza &copy; 2026 — ClickColor v1.3
     </footer>
   </body>
 </html>

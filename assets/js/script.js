@@ -1,541 +1,304 @@
 document.addEventListener('DOMContentLoaded', () => {
+    const {
+        TAMANHO_PALETA, normalizarHex, hexParaRgb, hexParaHsl,
+        contraste, passaAA, formatarContraste, melhorTexto,
+        corAleatoria, gerarTons, proximaPaleta, lerHistorico, adicionarAoHistorico,
+    } = window.Cores;
+
+    const CHAVE_HISTORICO = 'clickcolor_historico';
 
     // =============================================
-    // SELETORES
+    // SELETORES E ESTADO
     // =============================================
-    const paletaContainer       = document.getElementById('paleta-container');
-    const gerarBtn              = document.getElementById('gerar-btn');
-    const tipoPaletaSelect      = document.getElementById('tipo-paleta');
-    const hexWrap               = document.getElementById('hex-wrap');
-    const hexInput              = document.getElementById('hex-input');
-    const sectionTitlePaleta    = document.getElementById('section-title-paleta');
-    const daltonismoSelect      = document.getElementById('daltonismo-select');
-    const modal                 = document.getElementById('color-modal');
-    const modalClose            = document.getElementById('modal-close');
-    const modalSelectedColor    = document.getElementById('modal-selected-color');
-    const modalSelectedHex      = document.getElementById('modal-selected-hex');
-    const modalContrastBadge    = document.getElementById('modal-contrast-badge');
-    const modalExportGrid       = document.getElementById('modal-export-grid');
-    const modalDegradeContainer = document.getElementById('modal-degrade-container');
-    const historicoContainer    = document.getElementById('historico-container');
-    const previewNav            = document.getElementById('preview-nav');
-    const previewTitle          = document.getElementById('preview-title');
-    const previewBtn            = document.getElementById('preview-btn');
-    const previewTargetBtns     = document.querySelectorAll('.preview-target-btn');
+    const porId = (id) => document.getElementById(id);
+
+    const paletaContainer    = porId('paleta-container');
+    const gerarBtn           = porId('gerar-btn');
+    const tipoPaletaSelect   = porId('tipo-paleta');
+    const hexWrap            = porId('hex-wrap');
+    const hexInput           = porId('hex-input');
+    const hexErro            = porId('hex-erro');
+    const tituloPaleta       = porId('section-title-paleta');
+    const daltonismoSelect   = porId('daltonismo-select');
+    const modal              = porId('color-modal');
+    const modalContraste     = porId('modal-contraste');
+    const historicoContainer = porId('historico-container');
+    const previewNav         = porId('preview-nav');
+    const previewTitle       = porId('preview-title');
+    const previewBtn         = porId('preview-btn');
+    const previewTargetBtns  = document.querySelectorAll('.preview-target-btn');
+
+    let paletaAtual = []; // [{ hex, travada }]
+    let historico = lerHistorico(localStorage.getItem(CHAVE_HISTORICO));
+    let previewTarget = 'nav';
 
     // =============================================
-    // ESTADO
+    // AVISOS E CÓPIA
     // =============================================
-    let paletaAtual   = [];    // array de { hex, locked }
-    let historicoArr  = JSON.parse(localStorage.getItem('clickcolor_historico') || '[]');
-    let previewTarget = 'nav'; // qual elemento do preview recebe a cor
-
-    // =============================================
-    // UTILITARIOS DE COR
-    // =============================================
-    const gerarCorHex = () => {
-        const letras = '0123456789ABCDEF';
-        let cor = '#';
-        for (let i = 0; i < 6; i++) cor += letras[Math.floor(Math.random() * 16)];
-        return cor;
-    };
-
-    function hexToRgb(hex) {
-        hex = hex.replace('#', '');
-        return {
-            r: parseInt(hex.substring(0, 2), 16),
-            g: parseInt(hex.substring(2, 4), 16),
-            b: parseInt(hex.substring(4, 6), 16)
-        };
+    function elemento(tag, classe, texto = '') {
+        const el = document.createElement(tag);
+        el.className = classe;
+        el.textContent = texto;
+        if (tag === 'button') el.type = 'button';
+        return el;
     }
 
-    function rgbToHsl(r, g, b) {
-        r /= 255; g /= 255; b /= 255;
-        const max = Math.max(r, g, b), min = Math.min(r, g, b);
-        let h, s, l = (max + min) / 2;
-        if (max === min) {
-            h = s = 0;
-        } else {
-            const d = max - min;
-            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-            switch (max) {
-                case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
-                case g: h = ((b - r) / d + 2) / 6; break;
-                case b: h = ((r - g) / d + 4) / 6; break;
-            }
+    // Com o modal aberto, o resto da página fica inerte: o aviso precisa sair dentro dele.
+    let avisoTimeout;
+    function avisar(mensagem) {
+        const aviso = modal.open ? porId('aviso-modal') : porId('aviso-pagina');
+        clearTimeout(avisoTimeout);
+        document.querySelectorAll('.aviso').forEach((el) => { el.textContent = ''; });
+        aviso.textContent = mensagem;
+        avisoTimeout = setTimeout(() => { aviso.textContent = ''; }, 3500);
+    }
+
+    async function copiar(texto, icone) {
+        try {
+            await navigator.clipboard.writeText(texto);
+        } catch {
+            avisar(`Não foi possível copiar. Código: ${texto}`);
+            return;
         }
-        return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+        avisar(`Copiado: ${texto}`);
+        icone.textContent = '✔';
+        setTimeout(() => { icone.textContent = '📋'; }, 1500);
     }
 
-    function hslToHex(h, s, l) {
-        h = ((h % 360) + 360) % 360;
-        s /= 100; l /= 100;
-        const a = s * Math.min(l, 1 - l);
-        const f = n => {
-            const k = (n + h / 30) % 12;
-            const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-            return Math.round(255 * color).toString(16).padStart(2, '0').toUpperCase();
-        };
-        return `#${f(0)}${f(8)}${f(4)}`;
-    }
-
-    function hexToRgbString(hex) {
-        const { r, g, b } = hexToRgb(hex);
-        return `rgb(${r}, ${g}, ${b})`;
-    }
-
-    function hexToHslString(hex) {
-        const { r, g, b } = hexToRgb(hex);
-        const { h, s, l } = rgbToHsl(r, g, b);
-        return `hsl(${h}, ${s}%, ${l}%)`;
-    }
-
-    // Luminancia relativa WCAG
-    function luminance(hex) {
-        const { r, g, b } = hexToRgb(hex);
-        const channel = c => {
-            c /= 255;
-            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-    }
-
-    function contrastRatio(hex1, hex2) {
-        const lum1 = luminance(hex1), lum2 = luminance(hex2);
-        const lighter = Math.max(lum1, lum2), darker = Math.min(lum1, lum2);
-        return (lighter + 0.05) / (darker + 0.05);
-    }
-
-    // Retorna qual texto (branco ou preto) tem melhor contraste com a cor de fundo
-    function melhorTexto(hex) {
-        return contrastRatio(hex, '#FFFFFF') > contrastRatio(hex, '#000000') ? '#FFFFFF' : '#000000';
-    }
-
-    // Passa no WCAG AA (texto normal >= 4.5)
-    function passaWCAG(hex) {
-        const corTexto = melhorTexto(hex);
-        return contrastRatio(hex, corTexto) >= 4.5;
-    }
-
-    // =============================================
-    // GERACAO DE PALETA
-    // =============================================
-    function gerarPaletaHSL(baseHex, quantidade = 5) {
-        const { r, g, b } = hexToRgb(baseHex);
-        const { h, s, l } = rgbToHsl(r, g, b);
-        const offsets = [0, 30, 60, -30, -60];
-        return offsets.slice(0, quantidade).map(offset => hslToHex(h + offset, s, l));
-    }
-
-    function gerarDegrade(hex, quantidade = 5) {
-        const { r, g, b } = hexToRgb(hex);
-        const cores = [];
-        for (let i = 0; i < quantidade; i++) {
-            const fator = 0.2 + i * 0.15;
-            const nr = Math.round(r * fator + 255 * (1 - fator));
-            const ng = Math.round(g * fator + 255 * (1 - fator));
-            const nb = Math.round(b * fator + 255 * (1 - fator));
-            cores.push(`#${nr.toString(16).padStart(2,'0')}${ng.toString(16).padStart(2,'0')}${nb.toString(16).padStart(2,'0')}`.toUpperCase());
-        }
-        return cores;
+    function botaoCopiar(classe, texto) {
+        const botao = elemento('button', classe);
+        const icone = elemento('span', 'icone-copiar', '📋');
+        icone.setAttribute('aria-hidden', 'true');
+        botao.append(elemento('span', '', texto), icone);
+        botao.setAttribute('aria-label', `Copiar ${texto}`);
+        botao.addEventListener('click', () => copiar(texto, icone));
+        return botao;
     }
 
     // =============================================
     // CARD DE COR
     // =============================================
-    function criarCardCor(entry) {
-        const { hex, locked } = entry;
-        const corCard = document.createElement('div');
-        corCard.classList.add('color-card');
-        if (locked) corCard.classList.add('color-card--locked');
+    function seloContraste(hex, fundo, nome) {
+        const selo = elemento('span', `selo-contraste selo-contraste--${nome}`);
+        selo.textContent = `${formatarContraste(contraste(hex, fundo))} ${passaAA(hex, fundo) ? '✔' : '✘'}`;
+        return selo;
+    }
 
-        // Quadrado de cor
-        const corQuadrado = document.createElement('div');
-        corQuadrado.classList.add('color-card__square');
-        corQuadrado.style.backgroundColor = hex;
+    const descreverContraste = (hex, fundo, nome) =>
+        `${formatarContraste(contraste(hex, fundo))} com ${nome}, ${passaAA(hex, fundo) ? 'passa' : 'não passa'} em AA`;
 
-        // Ícone de cadeado
-        const lockIcon = document.createElement('span');
-        lockIcon.classList.add('color-card__lock');
-        lockIcon.textContent = locked ? '🔒' : '🔓';
-        lockIcon.title = locked ? 'Destravar cor' : 'Travar cor';
-        lockIcon.addEventListener('click', (e) => {
-            e.stopPropagation();
-            entry.locked = !entry.locked;
-            corCard.classList.toggle('color-card--locked', entry.locked);
-            lockIcon.textContent = entry.locked ? '🔒' : '🔓';
-            lockIcon.title = entry.locked ? 'Destravar cor' : 'Travar cor';
+    function criarCardCor(cor) {
+        const { hex } = cor;
+        const card = elemento('div', 'color-card');
+        card.setAttribute('role', 'group');
+        card.setAttribute('aria-label', `Cor ${hex}`);
+
+        const quadrado = elemento('button', 'color-card__square');
+        quadrado.style.backgroundColor = hex;
+        quadrado.title = 'Ver detalhes';
+        quadrado.setAttribute('aria-label', `Ver detalhes de ${hex}. Contraste `
+            + `${descreverContraste(hex, '#FFFFFF', 'branco')}; ${descreverContraste(hex, '#000000', 'preto')}`);
+        quadrado.append(seloContraste(hex, '#FFFFFF', 'branco'), seloContraste(hex, '#000000', 'preto'));
+        quadrado.addEventListener('click', () => abrirModalCor(hex));
+
+        const cadeado = elemento('button', 'color-card__lock');
+        const mostrarTrava = () => {
+            card.classList.toggle('color-card--locked', cor.travada);
+            cadeado.textContent = cor.travada ? '🔒' : '🔓';
+            cadeado.title = cor.travada ? 'Destravar cor' : 'Travar cor';
+            cadeado.setAttribute('aria-pressed', String(cor.travada));
+        };
+        cadeado.setAttribute('aria-label', `Travar ${hex}`);
+        cadeado.addEventListener('click', () => {
+            cor.travada = !cor.travada;
+            mostrarTrava();
         });
+        mostrarTrava();
 
-        // Badge de contraste WCAG
-        const contrastBadge = document.createElement('span');
-        contrastBadge.classList.add('color-card__contrast');
-        const passa = passaWCAG(hex);
-        const textoCor = melhorTexto(hex);
-        contrastBadge.textContent = passa ? '✔ AA' : '✘ AA';
-        contrastBadge.classList.add(textoCor === '#FFFFFF' ? 'color-card__contrast--dark' : 'color-card__contrast--light');
-        contrastBadge.title = passa ? 'Passa no contraste WCAG AA' : 'Não passa no contraste WCAG AA';
+        const aplicar = elemento('button', 'color-card__apply', 'Aplicar no site');
+        aplicar.setAttribute('aria-label', `Aplicar no site de exemplo: ${hex}`);
+        aplicar.addEventListener('click', () => aplicarCorNoPreview(hex));
 
-        corQuadrado.appendChild(lockIcon);
-        corQuadrado.appendChild(contrastBadge);
-
-        // HEX + ícone de copiar
-        const corHex = document.createElement('div');
-        corHex.classList.add('color-card__hex');
-        corHex.style.color = melhorTexto(hex) === '#FFFFFF' ? '#333' : '#333';
-
-        const hexText = document.createElement('span');
-        hexText.textContent = hex;
-
-        const copyIcon = document.createElement('span');
-        copyIcon.classList.add('color-card__copy-icon');
-        copyIcon.textContent = '📋';
-
-        corHex.appendChild(hexText);
-        corHex.appendChild(copyIcon);
-
-        // Copiar ao clicar no hex
-        corHex.addEventListener('click', (e) => {
-            e.stopPropagation();
-            navigator.clipboard.writeText(hex).then(() => {
-                copyIcon.textContent = '✔';
-                copyIcon.classList.add('copied');
-                Swal.fire({
-                    toast: true,
-                    position: 'top-end',
-                    icon: 'success',
-                    title: `Copiado: ${hex}`,
-                    showConfirmButton: false,
-                    timer: 1400,
-                    timerProgressBar: true
-                });
-                setTimeout(() => {
-                    copyIcon.textContent = '📋';
-                    copyIcon.classList.remove('copied');
-                }, 1500);
-            });
-        });
-
-        // Abrir modal ao clicar no quadrado
-        corQuadrado.addEventListener('click', () => abrirModalCor(hex));
-
-        // Aplicar cor no preview ao clicar no card (quadrado)
-        corQuadrado.addEventListener('dblclick', (e) => {
-            e.stopPropagation();
-            aplicarCorNoPreview(hex);
-        });
-
-        corCard.appendChild(corQuadrado);
-        corCard.appendChild(corHex);
-        return corCard;
+        card.append(quadrado, cadeado, botaoCopiar('color-card__hex', hex), aplicar);
+        return card;
     }
 
     // =============================================
-    // RENDERIZAR PALETA
+    // PALETA
     // =============================================
-    function renderizarPaleta(cores) {
-        paletaContainer.innerHTML = '';
-        paletaAtual = cores.map(hex => ({ hex, locked: false }));
-        paletaAtual.forEach(entry => {
-            paletaContainer.appendChild(criarCardCor(entry));
-        });
+    function mostrarPaleta(paleta, titulo) {
+        paletaAtual = paleta;
+        tituloPaleta.textContent = titulo;
+        paletaContainer.replaceChildren(...paleta.map(criarCardCor));
     }
 
-    // =============================================
-    // GERAR PALETA
-    // =============================================
+    function mostrarErroHex(mensagem) {
+        hexErro.textContent = mensagem;
+        hexInput.setAttribute('aria-invalid', String(mensagem !== ''));
+    }
+
     function gerarPaleta() {
-        const tipo = tipoPaletaSelect.value;
-
-        if (tipo === 'hex') {
-            let hex = hexInput.value.trim();
-            if (!hex.startsWith('#')) hex = '#' + hex;
-            if (!/^#[0-9A-Fa-f]{6}$/.test(hex)) {
-                Swal.fire({
-                    icon: 'warning',
-                    title: 'HEX inválido',
-                    text: 'Use o formato #RRGGBB, ex: #19A9E4',
-                    confirmButtonColor: '#007bff'
-                });
+        let base = '';
+        if (tipoPaletaSelect.value === 'hex') {
+            base = normalizarHex(hexInput.value);
+            if (!base) {
+                mostrarErroHex('Use o formato #RRGGBB, por exemplo #19A9E4.');
+                hexInput.focus();
                 return;
             }
-            hexInput.value = hex.toUpperCase();
-            const cores = gerarPaletaHSL(hex, 5);
-            renderizarPaleta(cores);
-            sectionTitlePaleta.textContent = `Paleta Analógica de ${hex.toUpperCase()}`;
-        } else {
-            // Mantém cores travadas, gera novas para as destravadas
-            const novasCores = [];
-            for (let i = 0; i < 5; i++) {
-                if (paletaAtual[i] && paletaAtual[i].locked) {
-                    novasCores.push(paletaAtual[i].hex);
-                } else {
-                    novasCores.push(gerarCorHex());
-                }
-            }
-            renderizarPaleta(novasCores);
-            // Restaurar estado de lock (as novas nao estao travadas, mas as antigas sim)
-            paletaAtual.forEach((entry, i) => {
-                if (paletaAtual[i] && paletaAtual[i - 0]) {
-                    // locked ja foi resetado em renderizarPaleta, so as antigas travadas precisam ser restauradas
-                }
-            });
-            sectionTitlePaleta.textContent = 'Paleta Aleatória';
+            hexInput.value = base;
         }
+        mostrarErroHex('');
 
-        // Salvar no histórico
-        salvarHistorico(paletaAtual.map(e => e.hex));
-    }
-
-    // Versao que preserva locks para geracao randomica
-    function gerarPaletaPreservandoLocks() {
-        if (tipoPaletaSelect.value === 'hex') { gerarPaleta(); return; }
-
-        const novosHexes = paletaAtual.map(entry =>
-            entry.locked ? entry.hex : gerarCorHex()
-        );
-
-        // Preservar estado de lock
-        const lockedStates = paletaAtual.map(e => e.locked);
-        paletaContainer.innerHTML = '';
-        paletaAtual = novosHexes.map((hex, i) => ({ hex, locked: lockedStates[i] || false }));
-        paletaAtual.forEach(entry => paletaContainer.appendChild(criarCardCor(entry)));
-
-        sectionTitlePaleta.textContent = 'Paleta Aleatória';
-        salvarHistorico(paletaAtual.map(e => e.hex));
-    }
-
-    // =============================================
-    // HISTORICO
-    // =============================================
-    function salvarHistorico(cores) {
-        historicoArr.unshift([...cores]);
-        if (historicoArr.length > 10) historicoArr.pop();
-        localStorage.setItem('clickcolor_historico', JSON.stringify(historicoArr));
+        mostrarPaleta(proximaPaleta(paletaAtual, base), base ? `Paleta a partir de ${base}` : 'Paleta Aleatória');
+        historico = adicionarAoHistorico(historico, paletaAtual.map((cor) => cor.hex));
+        try {
+            localStorage.setItem(CHAVE_HISTORICO, JSON.stringify(historico));
+        } catch (erro) {
+            console.warn('Histórico não foi salvo neste navegador:', erro);
+        }
         renderizarHistorico();
     }
 
+    // =============================================
+    // HISTÓRICO
+    // =============================================
     function renderizarHistorico() {
-        historicoContainer.innerHTML = '';
-        if (historicoArr.length === 0) {
-            historicoContainer.innerHTML = '<p class="historico-vazio">Nenhuma paleta gerada ainda.</p>';
+        if (historico.length === 0) {
+            historicoContainer.replaceChildren(elemento('p', 'historico-vazio', 'Nenhuma paleta gerada ainda.'));
             return;
         }
-        historicoArr.forEach((cores, idx) => {
-            const item = document.createElement('div');
-            item.classList.add('historico-item');
-            item.title = `Restaurar paleta ${idx + 1}`;
-            cores.forEach(hex => {
-                const sq = document.createElement('div');
-                sq.classList.add('historico-item__cor');
-                sq.style.backgroundColor = hex;
-                item.appendChild(sq);
+        historicoContainer.replaceChildren(...historico.map((cores) => {
+            const item = elemento('button', 'historico-item');
+            item.title = 'Restaurar paleta';
+            item.setAttribute('aria-label', `Restaurar paleta ${cores.join(', ')}`);
+            item.append(...cores.map((hex) => {
+                const amostra = elemento('span', 'historico-item__cor');
+                amostra.style.backgroundColor = hex;
+                return amostra;
+            }));
+            item.addEventListener('click', () => {
+                mostrarPaleta(cores.map((hex) => ({ hex, travada: false })), 'Paleta Restaurada');
+                avisar('Paleta restaurada!');
             });
-            item.addEventListener('click', () => restaurarPaleta(cores));
-            historicoContainer.appendChild(item);
-        });
-    }
-
-    function restaurarPaleta(cores) {
-        renderizarPaleta(cores);
-        sectionTitlePaleta.textContent = 'Paleta Restaurada';
-        Swal.fire({
-            toast: true,
-            position: 'top-end',
-            icon: 'info',
-            title: 'Paleta restaurada!',
-            showConfirmButton: false,
-            timer: 1200
-        });
+            return item;
+        }));
     }
 
     // =============================================
     // PREVIEW
     // =============================================
     function aplicarCorNoPreview(hex) {
-        switch (previewTarget) {
-            case 'nav':
-                previewNav.style.background = hex;
-                previewNav.style.color = melhorTexto(hex);
-                break;
-            case 'title':
-                previewTitle.style.color = hex;
-                break;
-            case 'btn':
-                previewBtn.style.background = hex;
-                previewBtn.style.color = melhorTexto(hex);
-                break;
+        if (previewTarget === 'title') {
+            previewTitle.style.color = hex;
+        } else {
+            const alvo = previewTarget === 'nav' ? previewNav : previewBtn;
+            alvo.style.background = hex;
+            alvo.style.color = melhorTexto(hex);
         }
-        Swal.fire({
-            toast: true,
-            position: 'bottom-end',
-            icon: 'success',
-            title: `Cor aplicada no preview!`,
-            showConfirmButton: false,
-            timer: 1100
-        });
+        const nome = document.querySelector('.preview-target-btn.active').textContent.trim();
+        avisar(`${hex} aplicada em: ${nome}`);
     }
 
-    previewTargetBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-            previewTargetBtns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            previewTarget = btn.dataset.target;
-        });
-    });
-
-    // Clique unico no quadrado do card aplica no preview
-    paletaContainer.addEventListener('click', (e) => {
-        const square = e.target.closest('.color-card__square');
-        if (square) {
-            const card = square.closest('.color-card');
-            if (card) {
-                const hex = card.querySelector('.color-card__hex span').textContent;
-                aplicarCorNoPreview(hex);
-            }
-        }
-    });
-
-    // =============================================
-    // MODAL
-    // =============================================
-    function abrirModalCor(hex) {
-        modalSelectedColor.style.backgroundColor = hex;
-        modalSelectedHex.textContent = hex;
-
-        // Contraste WCAG
-        const corTexto = melhorTexto(hex);
-        const ratio = contrastRatio(hex, corTexto).toFixed(2);
-        const passa = parseFloat(ratio) >= 4.5;
-        modalContrastBadge.textContent = passa
-            ? `✔ WCAG AA — Contraste ${ratio}:1`
-            : `✘ WCAG AA — Contraste ${ratio}:1`;
-        modalContrastBadge.className = 'modal__contrast-badge ' +
-            (passa ? 'modal__contrast-badge--pass' : 'modal__contrast-badge--fail');
-
-        // Exportacao
-        const { r, g, b } = hexToRgb(hex);
-        const { h, s, l } = rgbToHsl(r, g, b);
-        const formatos = [
-            { label: 'HEX',          valor: hex },
-            { label: 'RGB',          valor: `rgb(${r}, ${g}, ${b})` },
-            { label: 'HSL',          valor: `hsl(${h}, ${s}%, ${l}%)` },
-            { label: 'CSS Variable', valor: `--color-primary: ${hex};` }
-        ];
-        modalExportGrid.innerHTML = '';
-        formatos.forEach(({ label, valor }) => {
-            const item = document.createElement('div');
-            item.classList.add('export-item');
-            item.innerHTML = `
-                <span class="export-item__label">${label}</span>
-                <span class="export-item__value">${valor}</span>
-                <span class="export-item__copy">📋 Copiar</span>
-            `;
-            item.addEventListener('click', () => {
-                navigator.clipboard.writeText(valor).then(() => {
-                    item.querySelector('.export-item__copy').textContent = '✔ Copiado!';
-                    setTimeout(() => { item.querySelector('.export-item__copy').textContent = '📋 Copiar'; }, 1500);
-                    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Copiado: ${valor}`, showConfirmButton: false, timer: 1200 });
-                });
+    previewTargetBtns.forEach((botao) => {
+        botao.addEventListener('click', () => {
+            previewTarget = botao.dataset.target;
+            previewTargetBtns.forEach((outro) => {
+                outro.classList.toggle('active', outro === botao);
+                outro.setAttribute('aria-pressed', String(outro === botao));
             });
-            modalExportGrid.appendChild(item);
         });
+    });
 
-        // Degrade
-        const degradeCores = gerarDegrade(hex, 5);
-        modalDegradeContainer.innerHTML = '';
-        degradeCores.forEach(corDegrade => {
-            const degradeCard = document.createElement('div');
-            degradeCard.classList.add('degrade-card');
-
-            const degradeColor = document.createElement('div');
-            degradeColor.classList.add('degrade-card__color');
-            degradeColor.style.backgroundColor = corDegrade;
-
-            const degradeHex = document.createElement('div');
-            degradeHex.classList.add('degrade-card__hex');
-
-            const degradeText = document.createElement('span');
-            degradeText.textContent = corDegrade;
-
-            const copyIcon = document.createElement('span');
-            copyIcon.classList.add('degrade-card__copy');
-            copyIcon.textContent = '📋';
-
-            function copiarCor() {
-                navigator.clipboard.writeText(corDegrade).then(() => {
-                    copyIcon.classList.add('copied');
-                    copyIcon.textContent = '✔';
-                    setTimeout(() => { copyIcon.classList.remove('copied'); copyIcon.textContent = '📋'; }, 1200);
-                });
-            }
-            degradeHex.addEventListener('click', copiarCor);
-            copyIcon.addEventListener('click', copiarCor);
-
-            degradeHex.appendChild(degradeText);
-            degradeHex.appendChild(copyIcon);
-            degradeCard.appendChild(degradeColor);
-            degradeCard.appendChild(degradeHex);
-            modalDegradeContainer.appendChild(degradeCard);
-        });
-
-        modal.classList.add('active');
+    // =============================================
+    // MODAL (<dialog> cuida de Esc, foco preso e devolução do foco)
+    // =============================================
+    function linhaContraste(hex, fundo, nome) {
+        const passa = passaAA(hex, fundo);
+        const linha = elemento('li', `contraste-item contraste-item--${passa ? 'pass' : 'fail'}`);
+        linha.textContent = `${passa ? '✔' : '✘'} Com ${nome}: ${formatarContraste(contraste(hex, fundo))}:1, `
+            + `${passa ? 'passa' : 'não passa'} em AA`;
+        return linha;
     }
 
-    modalClose.addEventListener('click', () => modal.classList.remove('active'));
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('active'); });
+    function itemExportacao(rotulo, valor) {
+        const item = elemento('div', 'export-item');
+        item.append(elemento('span', 'export-item__label', rotulo), botaoCopiar('export-item__value', valor));
+        return item;
+    }
+
+    function itemDegrade(tom, hex) {
+        const item = elemento('div', 'degrade-card');
+        const amostra = elemento('div', 'degrade-card__color');
+        amostra.style.backgroundColor = tom;
+        item.classList.toggle('degrade-card--atual', tom === hex);
+        item.append(amostra, botaoCopiar('degrade-card__hex', tom));
+        return item;
+    }
+
+    function abrirModalCor(hex) {
+        porId('modal-selected-color').style.backgroundColor = hex;
+        porId('modal-selected-hex').textContent = hex;
+        modalContraste.replaceChildren(
+            linhaContraste(hex, '#FFFFFF', 'branco'),
+            linhaContraste(hex, '#000000', 'preto'),
+        );
+
+        const { r, g, b } = hexParaRgb(hex);
+        const { h, s, l } = hexParaHsl(hex);
+        porId('modal-export-grid').replaceChildren(
+            itemExportacao('HEX', hex),
+            itemExportacao('RGB', `rgb(${r}, ${g}, ${b})`),
+            itemExportacao('HSL', `hsl(${Math.round(h) % 360}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`),
+            itemExportacao('CSS Variable', `--color-primary: ${hex};`),
+        );
+        porId('modal-degrade-container').replaceChildren(...gerarTons(hex).map((tom) => itemDegrade(tom, hex)));
+
+        modal.showModal();
+        modal.scrollTop = 0;
+    }
+
+    porId('modal-close').addEventListener('click', () => modal.close());
+    modal.addEventListener('click', (evento) => { if (evento.target === modal) modal.close(); });
 
     // =============================================
-    // FILTRO DE DALTONISMO
+    // CONTROLES
     // =============================================
-    const daltonismoFiltros = {
-        none:          'none',
-        protanopia:    'url("data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'><filter id=\'p\'><feColorMatrix type=\'matrix\' values=\'0.567,0.433,0,0,0 0.558,0.442,0,0,0 0,0.242,0.758,0,0 0,0,0,1,0\'/></filter></svg>#p")',
-        deuteranopia:  'url("data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'><filter id=\'d\'><feColorMatrix type=\'matrix\' values=\'0.625,0.375,0,0,0 0.7,0.3,0,0,0 0,0.3,0.7,0,0 0,0,0,1,0\'/></filter></svg>#d")',
-        tritanopia:    'url("data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'><filter id=\'t\'><feColorMatrix type=\'matrix\' values=\'0.95,0.05,0,0,0 0,0.433,0.567,0,0 0,0.475,0.525,0,0 0,0,0,1,0\'/></filter></svg>#t")',
-        achromatopsia: 'grayscale(100%)'
-    };
-
     daltonismoSelect.addEventListener('change', () => {
-        const filtro = daltonismoFiltros[daltonismoSelect.value] || 'none';
-        paletaContainer.style.filter = filtro;
+        const tipo = daltonismoSelect.value;
+        paletaContainer.style.filter = tipo === 'none' ? '' : `url(#filtro-${tipo})`;
     });
 
-    // =============================================
-    // MOSTRAR / ESCONDER INPUT HEX
-    // =============================================
     tipoPaletaSelect.addEventListener('change', () => {
-        hexWrap.style.display = tipoPaletaSelect.value === 'hex' ? 'flex' : 'none';
-        gerarBtn.querySelector('span').textContent = tipoPaletaSelect.value === 'hex' ? '🎨' : '🎲';
+        const usaHex = tipoPaletaSelect.value === 'hex';
+        hexWrap.hidden = !usaHex;
+        mostrarErroHex('');
+        gerarBtn.querySelector('.button__icon').textContent = usaHex ? '🎨' : '🎲';
     });
 
-    // Formatar input HEX automaticamente
     hexInput.addEventListener('input', () => {
-        let val = hexInput.value.replace(/[^0-9A-Fa-f#]/g, '');
-        if (val && !val.startsWith('#')) val = '#' + val;
-        hexInput.value = val.substring(0, 7).toUpperCase();
+        const digitos = hexInput.value.replace(/[^0-9A-Fa-f]/g, '').slice(0, 6);
+        hexInput.value = digitos ? `#${digitos.toUpperCase()}` : '';
+        mostrarErroHex('');
+    });
+    hexInput.addEventListener('keydown', (evento) => { if (evento.key === 'Enter') gerarPaleta(); });
+
+    gerarBtn.addEventListener('click', gerarPaleta);
+
+    // Espaço gera uma paleta, exceto quando já tem função no elemento em foco.
+    document.addEventListener('keydown', (evento) => {
+        if (evento.code !== 'Space' || evento.repeat || modal.open) return;
+        if (evento.target.closest('input, select, textarea, button, a')) return;
+        evento.preventDefault();
+        gerarPaleta();
     });
 
     // =============================================
-    // EVENTOS
-    // =============================================
-    gerarBtn.addEventListener('click', () => gerarPaletaPreservandoLocks());
-
-    // Barra de espaco gera nova paleta
-    document.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement.tagName)) {
-            e.preventDefault();
-            gerarPaletaPreservandoLocks();
-        }
-    });
-
-    // =============================================
-    // INICIALIZACAO
+    // INICIALIZAÇÃO (a paleta inicial não entra no histórico)
     // =============================================
     renderizarHistorico();
-
-    // Gerar paleta inicial com 5 cores aleatorias
-    const coresIniciais = Array.from({ length: 5 }, gerarCorHex);
-    renderizarPaleta(coresIniciais);
-    salvarHistorico(coresIniciais);
+    mostrarPaleta(
+        Array.from({ length: TAMANHO_PALETA }, () => ({ hex: corAleatoria(), travada: false })),
+        'Paleta Aleatória',
+    );
 });
